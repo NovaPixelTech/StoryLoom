@@ -384,12 +384,12 @@ function App() {
                   <p className="transition-mix-note">{settings.transitionStyle === 'none' ? 'Choose a transition style before layering extra motion.' : 'Select more than one to blend them in the same moment — for example cross-dissolve + zoom impact + panning slide.'}</p>
                 </div>
                 <label className="custom-range transition-range">
-                  <span className="custom-range-heading"><span><strong>Transition duration</strong><small>{settings.useMoodTransitionDuration ? 'Following the mood preset' : 'Custom timing · short scenes adapt automatically'}</small></span><b>{settings.transitionStyle === 'none' ? 'Off' : `${activeLook.transitionSeconds.toFixed(2)} s`}</b></span>
-                  <input aria-label="Transition duration in seconds" type="range" min={0.15} max={2} step={0.05} value={activeLook.transitionSeconds} disabled={settings.transitionStyle === 'none'} onChange={(event) => { setSettings((current) => ({ ...current, transitionDuration: Number(event.target.value), useMoodTransitionDuration: false })); setActiveTemplate(null); }} />
+                  <span className="custom-range-heading"><span><strong>Transition duration</strong><small>{settings.useMoodTransitionDuration ? 'Following the mood preset' : 'Custom timing · 0.15–10 s, capped by scene length'}</small></span><b>{settings.transitionStyle === 'none' ? 'Off' : `${activeLook.transitionSeconds.toFixed(2)} s`}</b></span>
+                  <input aria-label="Transition duration in seconds" type="range" min={0.15} max={10} step={0.05} value={activeLook.transitionSeconds} disabled={settings.transitionStyle === 'none'} onChange={(event) => { setSettings((current) => ({ ...current, transitionDuration: Number(event.target.value), useMoodTransitionDuration: false })); setActiveTemplate(null); }} />
                   {!settings.useMoodTransitionDuration && <button type="button" className="use-mood-timing" onClick={() => { setSettings((current) => ({ ...current, useMoodTransitionDuration: true })); setActiveTemplate(null); }}>Use mood timing</button>}
                 </label>
                 <div className="transition-current"><span>Applied transition</span><strong>{transitionLabel}</strong></div>
-                <p className="transition-note">Transition time is contained within each scene. Total film time is the sum of your scene timings.</p>
+                <p className="transition-note">Transitions can last up to 10 seconds and are kept within 90% of the scene. When a scene is shorter, the transition automatically shortens. Total film time is the sum of your scene timings.</p>
               </div>
             </div>
             <p className="look-editor-footnote">Saved looks keep these effect and transition choices. Scene timings are specific to the current media and are not included in templates.</p>

@@ -931,9 +931,9 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
       if (randomTransition) {
         const primaryStyle = transitionChoices[Math.floor(seededNoise(index + 17) * transitionChoices.length) % transitionChoices.length];
         const beat = Math.max(.25, tempo.beat);
-        const baseFade = Math.min(baseLook.transitionSeconds, scene.duration * .4);
-        const subdivisions = [beat / 4, beat / 2, beat, beat * 1.5];
-        const fadeSec = Math.min(scene.duration * .4, Math.max(.2, subdivisions.reduce((best, candidate) => Math.abs(candidate - baseFade) < Math.abs(best - baseFade) ? candidate : best, subdivisions[0])));
+        const baseFade = Math.min(baseLook.transitionSeconds, scene.duration * .9);
+        const subdivisions = [beat / 4, beat / 2, beat, beat * 1.5, beat * 2, beat * 4, beat * 8];
+        const fadeSec = Math.min(scene.duration * .9, Math.max(.2, subdivisions.reduce((best, candidate) => Math.abs(candidate - baseFade) < Math.abs(best - baseFade) ? candidate : best, subdivisions[0])));
         fade = fadeSec * 1000;
         const beatOrigin = musicTempo ? musicStartSec + musicTempo.offset : 0;
         const desiredCenter = scene.start + fadeSec / 2;
@@ -948,7 +948,7 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
           if (!companions.includes(layered)) companions.push(layered);
         }
       } else {
-        fade = baseLook.transition === 'none' ? 0 : Math.min(baseLook.transitionSeconds, scene.duration * .4) * 1000;
+        fade = baseLook.transition === 'none' ? 0 : Math.min(baseLook.transitionSeconds, scene.duration * .9) * 1000;
       }
       const transitionEndMs = transitionDelayMs + fade;
       let snapshotCaptured = false;

@@ -85,7 +85,7 @@ export function normalizeSettings(value: unknown): Settings {
     overlayOpacity: clamp(raw.overlayOpacity, 82, 0, 100),
     transitionStyle,
     transitionCompanions,
-    transitionDuration: clamp(raw.transitionDuration, defaultSettings.transitionDuration, .15, 2),
+    transitionDuration: clamp(raw.transitionDuration, defaultSettings.transitionDuration, .15, 10),
     useMoodTransitionDuration: typeof raw.useMoodTransitionDuration === 'boolean' ? raw.useMoodTransitionDuration : defaultSettings.useMoodTransitionDuration,
   };
 }
