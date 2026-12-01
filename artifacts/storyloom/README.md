@@ -19,9 +19,10 @@ The app does not require the shared API server, a database, or external API cred
 
 - The browser draws each planned scene to a canvas at 30 frames per second and records the canvas with `MediaRecorder`.
 - Storyloom selects MP4 only when the browser reports that MIME type as supported; otherwise it records WebM when available. The download extension follows the browser's actual output MIME type.
-- Output is 1280 × 720 or 1920 × 1080. The current renderer does not offer 4K.
+- Output can be landscape (16:9) or portrait (9:16) at 1280 × 720 / 1920 × 1080 or 720 × 1280 / 1080 × 1920. The current renderer does not offer 4K.
+- When a photo or clip does not match the output orientation, the whole moment is shown and its leftover frame area is filled with a soft gradient sampled from the media's edge colors.
 - A render runs in real time and can take at least as long as the requested film duration. Browser codec availability, available memory, and mobile power limits vary.
-- Every mood applies a distinct stack of color treatment, camera motion, vignette/bloom, grain or dust, and optional letterbox matte. Scene changes use mood-specific crossfades, directional wipes, light leaks, film burns, flash cuts, zoom impacts, or bloom dissolves. The selected stack is listed in the story plan.
+- Every mood applies a distinct stack of color treatment, camera motion, vignette/bloom, grain or dust, and optional letterbox matte. Scene changes use mood-specific crossfades, directional wipes, light leaks, film burns, flash cuts, zoom impacts, zoom-outs, or bloom dissolves. Multiple transition styles can be layered in the same moment. The selected stack is listed in the story plan.
 - Local music tracks are sequenced and crossfaded through Web Audio when available. Original clip audio is included at a lower level during video scenes where the browser exposes a usable audio graph. Browsers without local audio mixing produce a video without an audio track.
 - Before download is offered, Storyloom checks that the browser can read the recorded video metadata and that its frame dimensions match the chosen output size. Some browsers do not expose finite duration metadata for recordings; in that case the target duration is shown as approximate.
 

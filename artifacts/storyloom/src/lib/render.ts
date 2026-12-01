@@ -29,6 +29,7 @@ export type MoodEffectProfile = {
   dust: number;
   letterbox: number;
   transition: TransitionStyle | 'none';
+  companions?: TransitionStyle[];
   transitionSeconds: number;
   zoom: number;
   driftX: number;
@@ -83,7 +84,8 @@ export const transitionOptions: { value: TransitionPreference; label: string }[]
   { value: 'light-leak', label: 'Light-leak dissolve' },
   { value: 'film-burn', label: 'Film burn' },
   { value: 'flash-cut', label: 'Soft flash cut' },
-  { value: 'zoom-impact', label: 'Zoom impact' },
+  { value: 'zoom-impact', label: 'Zoom in · impact' },
+  { value: 'zoom-out', label: 'Zoom out' },
   { value: 'zoom-blur', label: 'Zoom blur' },
   { value: 'soft-fade', label: 'Soft fade' },
   { value: 'fade-into', label: 'Fade into next' },
@@ -105,6 +107,9 @@ export function resolveMoodLook(settings: Settings): { profile: MoodEffectProfil
   const enabled = settings.enabledEffects;
   const strength = Math.min(1, Math.max(0, settings.effectStrength / 100));
   const transition = settings.transitionStyle === 'mood' ? base.transition : settings.transitionStyle;
+  const companions = transition === 'none'
+    ? []
+    : settings.transitionCompanions.filter((style) => style !== transition && style !== 'random');
   const professional = settings.mood === 'Professional Cut';
   return {
     filter: enabled.colorGrade ? moodNotes[settings.mood].filter : 'none',
@@ -122,6 +127,7 @@ export function resolveMoodLook(settings: Settings): { profile: MoodEffectProfil
       driftY: enabled.cameraMove ? base.driftY * strength : 0,
       motion: enabled.cameraMove && (professional || strength > 0) ? base.motion : 'still',
       transition,
+      companions,
       transitionSeconds: settings.useMoodTransitionDuration ? base.transitionSeconds : settings.transitionDuration,
     },
   };
@@ -146,6 +152,14 @@ export function makePlan(media: MediaItem[], settings: Settings, sceneTimings: R
     return scene;
   });
 }
+
+export function outputSize(settings: Settings): { width: number; height: number } {
+  const long = settings.quality === '1080p' ? 1920 : 1280;
+  const short = Math.round(long * 9 / 16);
+  return settings.orientation === 'portrait' ? { width: short, height: long } : { width: long, height: short };
+}
+
+export const aspectLabel = (settings: Settings) => settings.orientation === 'portrait' ? '9:16' : '16:9';
 
 export function supportedRecording(settings: Settings): { mime: string; extension: string; note: string } | null {
   if (!('MediaRecorder' in window) || !HTMLCanvasElement.prototype.captureStream) return null;
@@ -352,11 +366,91 @@ async function validateRecording(blob: Blob, targetDuration: number, width: numb
   }
 }
 
-function drawCover(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number, width: number, height: number, fit: Settings['fit']) {
+type Rgb = [number, number, number];
+type EdgeColors = { left: Rgb; right: Rgb; top: Rgb; bottom: Rgb; average: Rgb };
+const EDGE_SAMPLE_SIZE = 24;
+let edgeSampleCanvas: HTMLCanvasElement | null = null;
+let edgeSampleContext: CanvasRenderingContext2D | null = null;
+
+function averageRegion(data: Uint8ClampedArray, size: number, x0: number, y0: number, x1: number, y1: number): Rgb {
+  let r = 0, g = 0, b = 0, weight = 0;
+  for (let y = Math.max(0, y0); y < Math.min(size, y1); y += 1) {
+    for (let x = Math.max(0, x0); x < Math.min(size, x1); x += 1) {
+      const index = (y * size + x) * 4;
+      const alpha = data[index + 3] / 255;
+      r += data[index] * alpha;
+      g += data[index + 1] * alpha;
+      b += data[index + 2] * alpha;
+      weight += alpha;
+    }
+  }
+  if (weight < .5) return [20, 21, 27];
+  return [Math.round(r / weight), Math.round(g / weight), Math.round(b / weight)];
+}
+
+export function sampleEdgeColors(source: CanvasImageSource, sw: number, sh: number): EdgeColors | null {
+  if (!sw || !sh) return null;
+  if (!edgeSampleCanvas || !edgeSampleContext) {
+    edgeSampleCanvas = document.createElement('canvas');
+    edgeSampleCanvas.width = EDGE_SAMPLE_SIZE;
+    edgeSampleCanvas.height = EDGE_SAMPLE_SIZE;
+    edgeSampleContext = edgeSampleCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  if (!edgeSampleContext) return null;
+  try {
+    const size = EDGE_SAMPLE_SIZE;
+    edgeSampleContext.clearRect(0, 0, size, size);
+    edgeSampleContext.drawImage(source, 0, 0, sw, sh, 0, 0, size, size);
+    const data = edgeSampleContext.getImageData(0, 0, size, size).data;
+    const band = Math.max(2, Math.round(size * .12));
+    return {
+      left: averageRegion(data, size, 0, 0, band, size),
+      right: averageRegion(data, size, size - band, 0, size, size),
+      top: averageRegion(data, size, 0, 0, size, band),
+      bottom: averageRegion(data, size, 0, size - band, size, size),
+      average: averageRegion(data, size, 0, 0, size, size),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const rgbCss = (color: Rgb, alpha = 1) => `rgba(${color[0]},${color[1]},${color[2]},${alpha})`;
+
+function drawEdgeBackdrop(ctx: CanvasRenderingContext2D, width: number, height: number, edges: EdgeColors) {
+  const vertical = ctx.createLinearGradient(0, 0, 0, height);
+  vertical.addColorStop(0, rgbCss(edges.top));
+  vertical.addColorStop(.5, rgbCss(edges.average));
+  vertical.addColorStop(1, rgbCss(edges.bottom));
+  ctx.fillStyle = vertical;
+  ctx.fillRect(0, 0, width, height);
+
+  const horizontal = ctx.createLinearGradient(0, 0, width, 0);
+  horizontal.addColorStop(0, rgbCss(edges.left));
+  horizontal.addColorStop(.5, rgbCss(edges.average));
+  horizontal.addColorStop(1, rgbCss(edges.right));
+  ctx.save();
+  ctx.globalAlpha = .55;
+  ctx.fillStyle = horizontal;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+
+  const glow = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.max(width, height) * .72);
+  glow.addColorStop(0, rgbCss(edges.average, .22));
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+
+function drawCover(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number, width: number, height: number, fit: Settings['fit'], edges: EdgeColors | null) {
   if (fit === 'fit') {
     const scale = Math.min(width / sw, height / sh);
     const w = sw * scale, h = sh * scale;
-    ctx.fillStyle = '#14151b'; ctx.fillRect(0, 0, width, height);
+    if (edges) drawEdgeBackdrop(ctx, width, height, edges);
+    else { ctx.fillStyle = '#14151b'; ctx.fillRect(0, 0, width, height); }
     ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
   } else {
     const scale = Math.max(width / sw, height / sh);
@@ -389,12 +483,12 @@ const moodTempoBpm: Record<Mood, number> = {
 };
 
 const transitionChoices: TransitionStyle[] = [
-  'crossfade', 'wipe', 'luma-wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'zoom-blur',
+  'crossfade', 'wipe', 'luma-wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'zoom-out', 'zoom-blur',
   'soft-fade', 'fade-into', 'bloom', 'slide', 'whip-pan', 'spin', 'flip', 'glitch', 'radial-wipe',
   'light-sweep', 'blur-dissolve',
 ];
 
-const combinedChoices: TransitionStyle[] = ['light-leak', 'film-burn', 'bloom', 'light-sweep', 'glitch', 'zoom-blur'];
+const combinedChoices: TransitionStyle[] = ['light-leak', 'film-burn', 'bloom', 'light-sweep', 'glitch', 'zoom-blur', 'zoom-out'];
 
 async function estimateMusicTempo(context: AudioContext, url: string): Promise<{ beat: number; offset: number } | null> {
   try {
@@ -466,6 +560,7 @@ function transitionLayer(style: TransitionStyle, p: number, width: number, heigh
     case 'light-leak': case 'film-burn': case 'light-sweep': case 'glitch': case 'dip-black': layer.alpha = 1 - p; break;
     case 'flash-cut': layer.alpha = 0; break;
     case 'zoom-impact': layer.alpha = 1 - p; layer.scale = 1 + p * .14; break;
+    case 'zoom-out': layer.alpha = 1 - p; layer.scale = 1 - p * .16; break;
     case 'zoom-blur': layer.alpha = 1 - p; layer.scale = 1 + p * .3; layer.blur = p * soft * .02; layer.ghosts = 3; break;
     case 'spin': layer.alpha = 1 - p; layer.scale = 1 + p * .12; layer.rotate = (1 - p) * Math.PI / 12; break;
     case 'slide': layer.tx = p * width; layer.alpha = 1 - Math.max(0, (p - .7) / .3) * .3; break;
@@ -516,7 +611,7 @@ function drawTransitionFx(ctx: CanvasRenderingContext2D, style: TransitionStyle,
     const alpha = Math.pow(1 - p, 2) * .32 + wave * .08;
     ctx.fillStyle = `rgba(255,248,231,${alpha})`;
     ctx.fillRect(0, 0, width, height);
-  } else if (style === 'zoom-impact' || style === 'spin') {
+  } else if (style === 'zoom-impact' || style === 'zoom-out' || style === 'spin') {
     const flash = wave ** 2 * .13;
     if (flash > .005) {
       ctx.fillStyle = `rgba(255,242,218,${flash})`;
@@ -588,12 +683,14 @@ function drawTransitionFx(ctx: CanvasRenderingContext2D, style: TransitionStyle,
   ctx.restore();
 }
 
-function drawTransition(ctx: CanvasRenderingContext2D, outgoing: HTMLCanvasElement, look: MoodEffectProfile, progress: number, width: number, height: number, scratch: HTMLCanvasElement | null, secondary?: TransitionStyle | null) {
+function drawTransition(ctx: CanvasRenderingContext2D, outgoing: HTMLCanvasElement, look: MoodEffectProfile, progress: number, width: number, height: number, scratch: HTMLCanvasElement | null, companions?: TransitionStyle[]) {
   const p = Math.max(0, Math.min(1, progress));
   const primary = look.transition;
   if (primary === 'none' || primary === 'random') return;
   const styles: TransitionStyle[] = [primary];
-  if (secondary && secondary !== 'random' && secondary !== primary) styles.push(secondary);
+  for (const style of companions ?? []) {
+    if (style !== 'random' && !styles.includes(style)) styles.push(style);
+  }
   const clips: ('wipe' | 'radial' | 'luma')[] = [];
   const merged: TransitionLayer = { alpha: 1, scale: 1, scaleX: 1, rotate: 0, tx: 0, blur: 0, clip: null, ghosts: 0 };
   for (const style of styles) {
@@ -738,8 +835,7 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
   const recording = supportedRecording(settings);
   if (!recording) throw new Error('MediaRecorder or canvas capture is unavailable in this browser.');
   if (!scenes.length) throw new Error('Add at least one readable photo or video before rendering.');
-  const width = settings.quality === '1080p' ? 1920 : 1280;
-  const height = Math.round(width * 9 / 16);
+  const { width, height } = outputSize(settings);
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
@@ -772,8 +868,8 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
   if (settings.overlayText && typeof document !== 'undefined' && document.fonts?.load) {
     try {
       await Promise.all([
-        document.fonts.load(`600 ${Math.round(height * .046)}px "Playfair Display"`),
-        document.fonts.load(`italic 600 ${Math.round(height * .046)}px "Playfair Display"`),
+        document.fonts.load(`600 ${Math.round(Math.min(width, height) * .046)}px "Playfair Display"`),
+        document.fonts.load(`italic 600 ${Math.round(Math.min(width, height) * .046)}px "Playfair Display"`),
       ]);
     } catch {
       /* Fall back to a styled serif when the web font cannot load. */
@@ -819,8 +915,17 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
       const randomTransition = baseLook.transition === 'random';
       const durationMs = scene.duration * 1000;
       const sceneStart = performance.now();
+      const sourceWidth = item.width || video?.videoWidth || width;
+      const sourceHeight = item.height || video?.videoHeight || height;
+      const sourceIsLandscape = sourceWidth >= sourceHeight;
+      const targetIsLandscape = width >= height;
+      // When the source orientation differs from the output, show the whole moment and let the
+      // edge-colour gradient fill the remaining frame instead of cropping it away.
+      const fitMode: Settings['fit'] = settings.fit === 'fit' || sourceIsLandscape !== targetIsLandscape ? 'fit' : 'fill';
+      let edgeCacheKey = '';
+      let edgeColors: EdgeColors | null = null;
       let look = baseLook;
-      let secondary: TransitionStyle | null = null;
+      const companions: TransitionStyle[] = [...(baseLook.companions ?? [])];
       let transitionDelayMs = 0;
       let fade = 0;
       if (randomTransition) {
@@ -839,7 +944,8 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
         if (seededNoise(index + 29) > .48) {
           const secondaryIndex = Math.floor(seededNoise(index + 53) * combinedChoices.length) % combinedChoices.length;
           const candidate = combinedChoices[secondaryIndex];
-          secondary = candidate === primaryStyle ? combinedChoices[(secondaryIndex + 1) % combinedChoices.length] : candidate;
+          const layered = candidate === primaryStyle ? combinedChoices[(secondaryIndex + 1) % combinedChoices.length] : candidate;
+          if (!companions.includes(layered)) companions.push(layered);
         }
       } else {
         fade = baseLook.transition === 'none' ? 0 : Math.min(baseLook.transitionSeconds, scene.duration * .4) * 1000;
@@ -852,7 +958,13 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
         if (video && video.paused) await video.play().catch(() => undefined);
         if (video && video.duration && video.currentTime > video.duration - .08) video.currentTime = 0;
         audioRig?.updateMix(item.kind === 'video', scene.start + elapsed / 1000, total, openingFadeSec, endingFadeSec);
-        const iw = item.width || (video?.videoWidth ?? width), ih = item.height || (video?.videoHeight ?? height);
+        if (fitMode === 'fit') {
+          const edgeBucket = item.kind === 'image' ? 'still' : String(Math.floor(elapsed / 140));
+          if (edgeBucket !== edgeCacheKey) {
+            edgeCacheKey = edgeBucket;
+            edgeColors = sampleEdgeColors(image, sourceWidth, sourceHeight) ?? edgeColors;
+          }
+        }
         ctx.filter = filter;
         const progress = elapsed / durationMs;
         const moodProgress = progress * Math.PI * 2;
@@ -869,7 +981,7 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
         ctx.translate(width / 2 + driftX, height / 2 + driftY);
         ctx.scale(zoom, zoom);
         ctx.translate(-width / 2, -height / 2);
-        drawCover(ctx, image, iw, ih, width, height, settings.fit);
+        drawCover(ctx, image, sourceWidth, sourceHeight, width, height, fitMode, edgeColors);
         ctx.restore();
         ctx.filter = 'none';
         if (durationMs - elapsed < transitionEndMs + 140 && snapshotContext) {
@@ -877,7 +989,7 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
           snapshotCaptured = true;
         }
         if (index > 0 && outgoingContext && fade > 0 && elapsed >= transitionDelayMs && elapsed < transitionDelayMs + fade) {
-          drawTransition(ctx, outgoingCanvas, look, (elapsed - transitionDelayMs) / fade, width, height, transitionScratch, secondary);
+          drawTransition(ctx, outgoingCanvas, look, (elapsed - transitionDelayMs) / fade, width, height, transitionScratch, companions);
         }
         drawMoodLook(ctx, width, height, look, elapsed / 1000, index);
         if (settings.overlayText) {
@@ -888,7 +1000,8 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
             const fadeInText = Math.min(1, localTime / fadeEdge);
             const fadeOutText = Math.min(1, (settings.overlayDuration - localTime) / fadeEdge);
             const alpha = Math.max(0, Math.min(fadeInText, fadeOutText)) * settings.overlayOpacity / 100;
-            const panelHeight = height * .118;
+            const baseSize = Math.min(width, height);
+            const panelHeight = baseSize * .118;
             const panelX = width * .07;
             const panelW = width * .86;
             const panelY = height * .79;
@@ -900,13 +1013,13 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
             panelGradient.addColorStop(.84, `rgba(8,10,16,${.72 * settings.overlayOpacity / 100})`);
             panelGradient.addColorStop(1, 'rgba(8,10,16,0)');
             ctx.fillStyle = panelGradient;
-            ctx.beginPath(); ctx.roundRect(panelX, panelY, panelW, panelHeight, height * .02); ctx.fill();
+            ctx.beginPath(); ctx.roundRect(panelX, panelY, panelW, panelHeight, baseSize * .02); ctx.fill();
             ctx.strokeStyle = `rgba(255,228,193,${.5 * settings.overlayOpacity / 100})`;
             ctx.lineWidth = Math.max(1, width / 1920);
-            ctx.beginPath(); ctx.roundRect(panelX, panelY, panelW, panelHeight, height * .02); ctx.stroke();
+            ctx.beginPath(); ctx.roundRect(panelX, panelY, panelW, panelHeight, baseSize * .02); ctx.stroke();
             ctx.fillStyle = '#fffaf1'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.font = `italic 600 ${Math.round(height * .046)}px "Playfair Display", Georgia, serif`;
-            ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = height * .009;
+            ctx.font = `italic 600 ${Math.round(baseSize * .046)}px "Playfair Display", Georgia, serif`;
+            ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = baseSize * .009;
             ctx.fillText(settings.overlayText, width / 2, panelY + panelHeight / 2, width * .72);
             ctx.restore();
           }

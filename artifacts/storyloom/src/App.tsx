@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { AlertCircle, Aperture, AudioLines, Check, CircleHelp, Clapperboard, Clock3, Download, FileAudio2, FileImage, FileVideo2, FolderOpen, HardDrive, ImagePlus, LoaderCircle, Music2, Pause, Play, Plus, RotateCcw, Save, Settings2, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { formatBytes, formatDuration, inspectFiles, sortByCapture, type MediaItem } from './lib/media';
-import { effectOptions, makePlan, moodNotes, moods, recordFilm, resolveMoodLook, supportedRecording, transitionOptions, type RenderStatus } from './lib/render';
-import { defaultSettings, useTemplates, type EffectId, type Settings, type Template, type TransitionPreference } from './lib/templates';
+import { aspectLabel, effectOptions, makePlan, moodNotes, moods, outputSize, recordFilm, resolveMoodLook, supportedRecording, transitionOptions, type RenderStatus } from './lib/render';
+import { defaultSettings, useTemplates, type EffectId, type OutputOrientation, type Settings, type Template, type TransitionPreference, type TransitionStyle } from './lib/templates';
 
 const timeChoices = [{ value: 30, label: '30 sec' }, { value: 60, label: '1 min' }, { value: 120, label: '2 min' }, { value: 180, label: '3 min' }, { value: 300, label: '5 min' }, { value: 0, label: 'Custom' }];
+const orientationChoices: { value: OutputOrientation; label: string; detail: string }[] = [
+  { value: 'landscape', label: 'Landscape', detail: '16:9 · widescreen' },
+  { value: 'portrait', label: 'Portrait', detail: '9:16 · vertical' },
+];
+const companionOptions = transitionOptions.filter((option): option is { value: TransitionStyle; label: string } => option.value !== 'mood' && option.value !== 'none' && option.value !== 'random');
 const iconFor = (kind: MediaItem['kind']) => kind === 'image' ? FileImage : kind === 'video' ? FileVideo2 : FileAudio2;
 const moodShort: Record<string, string> = { 'Happy & Energetic': 'Bright, quick cuts', 'Travel Adventure': 'Open-road color', 'Family & Memories': 'Soft, familiar warmth', 'Minimal & Elegant': 'Quiet and precise', 'Professional Cut': 'Dynamic pans · beat-synced cuts' };
 const fmtTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -73,6 +78,11 @@ function App() {
   const plannedDuration = plan.length ? plan.reduce((sum, scene) => sum + scene.duration, 0) : filmDuration;
   const selectedScene = plan[Math.min(previewIndex, Math.max(plan.length - 1, 0))];
   const overlayVisible = !!selectedScene && !!settings.overlayText && selectedScene.start < settings.overlayStart + settings.overlayDuration && selectedScene.start + selectedScene.duration > settings.overlayStart;
+  const output = outputSize(settings);
+  const aspect = aspectLabel(settings);
+  const selectedSourceLandscape = (selectedScene?.item.width ?? 0) >= (selectedScene?.item.height ?? 0);
+  const previewMismatch = !!selectedScene?.item.width && !!selectedScene?.item.height && selectedSourceLandscape !== (settings.orientation === 'landscape');
+  const previewFit = settings.fit === 'fit' || previewMismatch ? 'contain' : 'cover';
   const canRender = !!plan.length && !!recorderCapability && !rendering;
   const inputAccept = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/aac,audio/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a,.aac';
 
@@ -199,6 +209,15 @@ function App() {
     setSettings((current) => ({ ...current, enabledEffects: { ...current.enabledEffects, [id]: enabled } }));
     setActiveTemplate(null);
   };
+  const toggleTransitionCompanion = (style: TransitionStyle) => {
+    setSettings((current) => ({
+      ...current,
+      transitionCompanions: current.transitionCompanions.includes(style)
+        ? current.transitionCompanions.filter((entry) => entry !== style)
+        : [...current.transitionCompanions, style],
+    }));
+    setActiveTemplate(null);
+  };
   const setSceneDuration = (id: string, duration: number) => {
     if (!Number.isFinite(duration) || duration < 1) return;
     setSceneTimings((current) => ({ ...current, [id]: Math.min(600, Math.round(duration * 10) / 10) }));
@@ -209,9 +228,13 @@ function App() {
     delete next[id];
     return next;
   });
-  const transitionLabel = settings.transitionStyle === 'mood'
+  const primaryTransitionLabel = settings.transitionStyle === 'mood'
     ? moodNotes[settings.mood].transition
     : transitionOptions.find((option) => option.value === settings.transitionStyle)?.label ?? 'Cross-dissolve';
+  const companionLabels = (activeLook.companions ?? [])
+    .map((style) => transitionOptions.find((option) => option.value === style)?.label)
+    .filter((label): label is string => !!label);
+  const transitionLabel = companionLabels.length ? `${primaryTransitionLabel} + ${companionLabels.join(' + ')}` : primaryTransitionLabel;
   const onPicker = (event: ChangeEvent<HTMLInputElement>) => {
     if (event.target.files) void addFiles(event.target.files);
     event.target.value = '';
@@ -309,8 +332,12 @@ function App() {
             </div>
             <div className="setting-panel quality-panel">
               <div className="setting-label"><Settings2 size={15} /><span>PICTURE SIZE</span></div>
-              <div className="quality-options">{(['720p', '1080p'] as const).map((quality) => <button key={quality} className={`quality-option ${settings.quality === quality ? 'selected' : ''}`} onClick={() => setSetting('quality', quality)} aria-pressed={settings.quality === quality}><span className="quality-mark">{quality === '1080p' ? 'HD' : 'HD'}</span><span><strong>{quality}</strong><small>{quality === '1080p' ? 'Full HD · 16:9' : 'HD · lighter render'}</small></span>{settings.quality === quality && <Check size={15} />}</button>)}</div>
-              <p className="setting-help">Resolution sets output dimensions, not extra detail in your originals. 4K is unavailable in this local render path.</p>
+              <div className="quality-options">{(['720p', '1080p'] as const).map((quality) => <button key={quality} className={`quality-option ${settings.quality === quality ? 'selected' : ''}`} onClick={() => setSetting('quality', quality)} aria-pressed={settings.quality === quality}><span className="quality-mark">{quality === '1080p' ? 'HD' : 'HD'}</span><span><strong>{quality}</strong><small>{quality === '1080p' ? 'Full HD' : 'HD · lighter render'}</small></span>{settings.quality === quality && <Check size={15} />}</button>)}</div>
+              <div className="orientation-block">
+                <span className="orientation-heading"><strong>Output orientation</strong><b>{aspect} · {output.width} × {output.height}</b></span>
+                <div className="orientation-options">{orientationChoices.map((choice) => <button key={choice.value} className={`orientation-option ${settings.orientation === choice.value ? 'selected' : ''}`} onClick={() => setSetting('orientation', choice.value)} aria-pressed={settings.orientation === choice.value}><span className={`orientation-frame ${choice.value}`} /><span><strong>{choice.label}</strong><small>{choice.detail}</small></span>{settings.orientation === choice.value && <Check size={14} />}</button>)}</div>
+              </div>
+              <p className="setting-help">Resolution sets output dimensions, not extra detail in your originals. Media whose orientation does not match the frame is shown whole, with the leftover space filled by an edge-color gradient. Choose “Show whole photo” for the same fill on any aspect-ratio mismatch.</p>
             </div>
           </div>
           <div className="mood-heading"><div><span className="eyebrow">THE COLOR OF THIS MEMORY</span><h3>Choose a mood</h3></div><span className="mood-selected">{settings.mood}</span></div>
@@ -322,7 +349,7 @@ function App() {
           <div className="look-editor">
             <div className="look-editor-head">
               <div><span className="eyebrow">YOUR CUSTOM CUT</span><h3>Effects &amp; transitions</h3><p>Start with the mood, then tune the treatment before you render.</p></div>
-              <button className="text-button" onClick={() => { setSettings((current) => ({ ...current, enabledEffects: { ...defaultSettings.enabledEffects }, effectStrength: defaultSettings.effectStrength, transitionStyle: defaultSettings.transitionStyle, transitionDuration: defaultSettings.transitionDuration, useMoodTransitionDuration: true })); setActiveTemplate(null); }}><RotateCcw size={13} />Reset controls</button>
+              <button className="text-button" onClick={() => { setSettings((current) => ({ ...current, enabledEffects: { ...defaultSettings.enabledEffects }, effectStrength: defaultSettings.effectStrength, transitionStyle: defaultSettings.transitionStyle, transitionCompanions: [...defaultSettings.transitionCompanions], transitionDuration: defaultSettings.transitionDuration, useMoodTransitionDuration: true })); setActiveTemplate(null); }}><RotateCcw size={13} />Reset controls</button>
             </div>
             <div className="look-control-grid">
               <div className="effect-control-panel">
@@ -345,6 +372,17 @@ function App() {
                     {transitionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </label>
+                <div className="transition-mix">
+                  <span className="transition-mix-heading"><span>Layer extra transitions</span><b>{(activeLook.companions ?? []).length ? `${(activeLook.companions ?? []).length} layered` : 'Single layer'}</b></span>
+                  <div className="transition-mix-list" role="group" aria-label="Layered transitions">
+                    {companionOptions.map((option) => {
+                      const active = settings.transitionCompanions.includes(option.value);
+                      const isPrimary = settings.transitionStyle === option.value;
+                      return <button key={option.value} type="button" className={`transition-mix-chip ${active ? 'active' : ''}`} aria-pressed={active} disabled={settings.transitionStyle === 'none' || isPrimary} title={isPrimary ? 'Already the primary transition' : `Layer ${option.label}`} onClick={() => toggleTransitionCompanion(option.value)}>{active && <Check size={10} />}{option.label}</button>;
+                    })}
+                  </div>
+                  <p className="transition-mix-note">{settings.transitionStyle === 'none' ? 'Choose a transition style before layering extra motion.' : 'Select more than one to blend them in the same moment — for example cross-dissolve + zoom impact + panning slide.'}</p>
+                </div>
                 <label className="custom-range transition-range">
                   <span className="custom-range-heading"><span><strong>Transition duration</strong><small>{settings.useMoodTransitionDuration ? 'Following the mood preset' : 'Custom timing · short scenes adapt automatically'}</small></span><b>{settings.transitionStyle === 'none' ? 'Off' : `${activeLook.transitionSeconds.toFixed(2)} s`}</b></span>
                   <input aria-label="Transition duration in seconds" type="range" min={0.15} max={2} step={0.05} value={activeLook.transitionSeconds} disabled={settings.transitionStyle === 'none'} onChange={(event) => { setSettings((current) => ({ ...current, transitionDuration: Number(event.target.value), useMoodTransitionDuration: false })); setActiveTemplate(null); }} />
@@ -356,7 +394,7 @@ function App() {
             </div>
             <p className="look-editor-footnote">Saved looks keep these effect and transition choices. Scene timings are specific to the current media and are not included in templates.</p>
           </div>
-          <div className="fit-row"><div><strong>Frame your photos</strong><span>Choose whether to preserve the whole image or fill the widescreen frame.</span></div><div className="segmented"><button onClick={() => setSetting('fit', 'fill')} className={settings.fit === 'fill' ? 'active' : ''} aria-pressed={settings.fit === 'fill'}>Fill frame</button><button onClick={() => setSetting('fit', 'fit')} className={settings.fit === 'fit' ? 'active' : ''} aria-pressed={settings.fit === 'fit'}>Show whole photo</button></div></div>
+          <div className="fit-row"><div><strong>Frame your photos</strong><span>Choose whether to crop to fill the output frame or preserve the whole image with an edge-color gradient fill.</span></div><div className="segmented"><button onClick={() => setSetting('fit', 'fill')} className={settings.fit === 'fill' ? 'active' : ''} aria-pressed={settings.fit === 'fill'}>Fill frame</button><button onClick={() => setSetting('fit', 'fit')} className={settings.fit === 'fit' ? 'active' : ''} aria-pressed={settings.fit === 'fit'}>Show whole photo</button></div></div>
           <div className="setting-panel overlay-panel">
             <div className="setting-label"><Sparkles size={15} /><span>CAPTION OVERLAY</span></div>
             <label className="transition-select-label"><span>Text shown in an elegant lower-third frame</span><input className="field" maxLength={120} placeholder="Add a title or memorable line…" value={settings.overlayText} onChange={(event) => setSetting('overlayText', event.target.value)} /></label>
@@ -390,11 +428,13 @@ function App() {
           </div>
           <div className="story-layout">
             <div className="preview-monitor">
-              <div className="monitor-top"><span><span className="live-dot" />STORY PREVIEW</span><span>16:9 · {settings.quality}</span></div>
-              <div className="monitor-image" data-motion={activeLook.motion} data-transition={activeLook.transition} style={{ '--mood-filter': activeFilter, '--look-tint': `rgb(${activeLook.tint})`, '--look-vignette': activeLook.vignette, '--look-glow': activeLook.glow, '--look-leak': activeLook.lightLeak, '--look-grain': activeLook.grain, '--look-bars': `${activeLook.letterbox * 100}%`, '--look-transition-duration': `${activeLook.transitionSeconds}s`, '--look-zoom': String(1 + activeLook.zoom), '--look-motion-name': `preview-${activeLook.motion}` } as CSSProperties}>
-                {selectedScene?.item.kind === 'image' && <img key={`${selectedScene.item.id}-${previewIndex}`} src={selectedScene.item.url} alt={`Preview scene: ${selectedScene.item.file.name}`} />}
-                {selectedScene?.item.kind === 'video' && <video key={`${selectedScene.item.id}-${previewIndex}`} src={selectedScene.item.url} muted playsInline autoPlay loop />}
-                {selectedScene && <><div className="preview-vignette" /><div className="preview-bloom" /><div className="preview-light-leak" /><div className="preview-grain" /><div className="preview-matte" /><div key={`${selectedScene.item.id}-${previewIndex}-${activeLook.transition}`} className="preview-transition" /></>}
+              <div className="monitor-top"><span><span className="live-dot" />STORY PREVIEW</span><span>{aspect} · {settings.quality}</span></div>
+              <div className="monitor-image" data-motion={activeLook.motion} data-transition={activeLook.transition} data-orientation={settings.orientation} data-fit={previewFit} style={{ aspectRatio: settings.orientation === 'portrait' ? '9 / 16' : '16 / 9', '--mood-filter': activeFilter, '--look-tint': `rgb(${activeLook.tint})`, '--look-vignette': activeLook.vignette, '--look-glow': activeLook.glow, '--look-leak': activeLook.lightLeak, '--look-grain': activeLook.grain, '--look-bars': `${activeLook.letterbox * 100}%`, '--look-transition-duration': `${activeLook.transitionSeconds}s`, '--look-zoom': String(1 + activeLook.zoom), '--look-motion-name': `preview-${activeLook.motion}` } as CSSProperties}>
+                {selectedScene && previewFit === 'contain' && selectedScene.item.kind === 'image' && <img key={`backdrop-${selectedScene.item.id}-${previewIndex}`} className="preview-backdrop" src={selectedScene.item.url} alt="" aria-hidden="true" />}
+                {selectedScene && previewFit === 'contain' && selectedScene.item.kind === 'video' && <video key={`backdrop-${selectedScene.item.id}-${previewIndex}`} className="preview-backdrop" src={selectedScene.item.url} muted playsInline autoPlay loop aria-hidden="true" />}
+                {selectedScene?.item.kind === 'image' && <img className="preview-media" style={{ objectFit: previewFit }} key={`${selectedScene.item.id}-${previewIndex}`} src={selectedScene.item.url} alt={`Preview scene: ${selectedScene.item.file.name}`} />}
+                {selectedScene?.item.kind === 'video' && <video className="preview-media" style={{ objectFit: previewFit }} key={`${selectedScene.item.id}-${previewIndex}`} src={selectedScene.item.url} muted playsInline autoPlay loop />}
+                {selectedScene && <><div className="preview-vignette" /><div className="preview-bloom" /><div className="preview-light-leak" /><div className="preview-grain" /><div className="preview-matte" /><div key={`${selectedScene.item.id}-${previewIndex}-${activeLook.transition}-${(activeLook.companions ?? []).join('-')}`} className="preview-transition" /></>}
                 {selectedScene && overlayVisible && <div key={`overlay-${previewIndex}-${settings.overlayText}`} className="preview-overlay-caption" style={{ '--overlay-opacity': settings.overlayOpacity / 100 } as CSSProperties}><span>{settings.overlayText}</span></div>}
                 {!selectedScene && <div className="preview-empty"><Aperture size={28} /><span>Your film begins here</span><small>Add a readable photo or clip to preview the story.</small></div>}
                 <div className="monitor-caption"><span>{settings.mood.toUpperCase()} CUT</span><span>{String(previewIndex + 1).padStart(2, '0')} / {String(plan.length).padStart(2, '0')}</span></div>
@@ -423,7 +463,7 @@ function App() {
           {audio.length > 0 && <div className="audio-note"><Music2 size={15} /><span><strong>{audio.filter((item) => item.readable).length} readable soundtrack{audio.filter((item) => item.readable).length === 1 ? '' : 's'} found.</strong> {audioMixSupported ? 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is included at a lower level where available.' : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
           {audio.length === 0 && videos.some((item) => item.readable) && <div className="audio-note"><FileVideo2 size={15} /><span>{audioMixSupported ? 'Original audio from readable video clips is included when present; you can add music if you want a soundtrack.' : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
           {!recorderCapability && <div className="warning-note"><AlertCircle size={15} />This browser does not expose canvas recording / MediaRecorder. Local video export is unavailable here.</div>}
-          {recorderCapability && <div className="format-note"><Check size={14} />{recorderCapability.note} No server, no upload, no 4K. {settings.quality} output uses {settings.quality === '1080p' ? '1920 × 1080' : '1280 × 720'} canvas frames.</div>}
+          {recorderCapability && <div className="format-note"><Check size={14} />{recorderCapability.note} No server, no upload, no 4K. {settings.quality} output uses {output.width} × {output.height} ({aspect}) canvas frames.</div>}
           {renderStatus && <div className={`render-status ${renderStatus.result ? 'ready' : ''}`} role="status"><div className="render-symbol">{renderStatus.result ? <Check size={17} /> : rendering ? <LoaderCircle className="spin" size={17} /> : <Clapperboard size={17} />}</div><div className="render-status-copy"><strong>{renderStatus.stage}</strong><span>{renderStatus.result ? `${renderStatus.result.extension.toUpperCase()} · ${renderStatus.result.width} × ${renderStatus.result.height} · ${renderStatus.result.duration === null ? `${fmtTime(filmDuration)} target; exact duration metadata unavailable` : `${fmtTime(renderStatus.result.duration)} validated duration`} · ${renderStatus.result.hasAudio ? 'audio track included' : 'no audio track'} · rendered in ${fmtTime(renderStatus.elapsed)}` : rendering ? `Local render in progress · ${fmtTime(renderStatus.elapsed)} elapsed. Encoding progress is not exposed precisely by this browser.` : renderStatus.stage === 'Render cancelled' ? 'No upload was made. You can safely try again.' : ''}</span></div>{renderStatus.result && <button className="btn btn-primary download-btn" onClick={downloadFilm}><Download size={15} />Download {renderStatus.result.extension.toUpperCase()}</button>}</div>}
           {renderError && <div className="render-error" role="alert"><AlertCircle size={15} /><span>{renderError}</span><button className="text-button" onClick={startRender}>Retry render</button></div>}
           <div className="render-bar"><div className="render-reassurance"><ShieldCheck size={15} /><span>All processing stays on this device.</span></div><div className="render-actions">{rendering && <button className="btn btn-quiet" onClick={cancelRender} disabled={cancelRequested}>{cancelRequested ? 'Stopping safely…' : 'Cancel render'}</button>}<button className="btn btn-primary render-button" onClick={startRender} disabled={!canRender} data-testid="button-render"><Clapperboard size={16} />{rendering ? 'Rendering locally…' : renderStatus?.result ? 'Render again' : 'Create my film'}</button></div></div>

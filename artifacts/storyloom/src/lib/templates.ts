@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 
 export type Mood = 'Cinematic' | 'Romantic' | 'Happy & Energetic' | 'Travel Adventure' | 'Nostalgic' | 'Family & Memories' | 'Epic' | 'Minimal & Elegant' | 'Dreamy' | 'Professional Cut';
 export type EffectId = 'colorGrade' | 'cameraMove' | 'vignette' | 'filmGrain' | 'glow' | 'lightLeak' | 'dust' | 'letterbox';
-export type TransitionStyle = 'crossfade' | 'wipe' | 'light-leak' | 'film-burn' | 'flash-cut' | 'zoom-impact' | 'soft-fade' | 'bloom' | 'slide' | 'spin' | 'glitch' | 'radial-wipe' | 'dip-black' | 'fade-into' | 'luma-wipe' | 'zoom-blur' | 'whip-pan' | 'flip' | 'light-sweep' | 'blur-dissolve' | 'random';
+export type TransitionStyle = 'crossfade' | 'wipe' | 'light-leak' | 'film-burn' | 'flash-cut' | 'zoom-impact' | 'zoom-out' | 'soft-fade' | 'bloom' | 'slide' | 'spin' | 'glitch' | 'radial-wipe' | 'dip-black' | 'fade-into' | 'luma-wipe' | 'zoom-blur' | 'whip-pan' | 'flip' | 'light-sweep' | 'blur-dissolve' | 'random';
 export type TransitionPreference = 'mood' | 'none' | TransitionStyle;
+export type OutputOrientation = 'landscape' | 'portrait';
 export type Settings = {
   duration: number;
   customDuration: number;
   quality: '720p' | '1080p';
+  orientation: OutputOrientation;
   mood: Mood;
   fit: 'fit' | 'fill';
   enabledEffects: Record<EffectId, boolean>;
@@ -17,6 +19,7 @@ export type Settings = {
   overlayDuration: number;
   overlayOpacity: number;
   transitionStyle: TransitionPreference;
+  transitionCompanions: TransitionStyle[];
   transitionDuration: number;
   useMoodTransitionDuration: boolean;
 };
@@ -37,6 +40,7 @@ export const defaultSettings: Settings = {
   duration: 60,
   customDuration: 75,
   quality: '1080p',
+  orientation: 'landscape',
   mood: 'Cinematic',
   fit: 'fill',
   enabledEffects: defaultEffects,
@@ -46,11 +50,13 @@ export const defaultSettings: Settings = {
   overlayDuration: 8,
   overlayOpacity: 82,
   transitionStyle: 'mood',
+  transitionCompanions: [],
   transitionDuration: .6,
   useMoodTransitionDuration: true,
 };
 const moods: Mood[] = ['Cinematic', 'Romantic', 'Happy & Energetic', 'Travel Adventure', 'Nostalgic', 'Family & Memories', 'Epic', 'Minimal & Elegant', 'Dreamy', 'Professional Cut'];
-const transitionStyles: TransitionPreference[] = ['mood', 'none', 'crossfade', 'wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'soft-fade', 'bloom', 'slide', 'spin', 'glitch', 'radial-wipe', 'dip-black', 'fade-into', 'luma-wipe', 'zoom-blur', 'whip-pan', 'flip', 'light-sweep', 'blur-dissolve', 'random'];
+const transitionStyles: TransitionPreference[] = ['mood', 'none', 'crossfade', 'wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'zoom-out', 'soft-fade', 'bloom', 'slide', 'spin', 'glitch', 'radial-wipe', 'dip-black', 'fade-into', 'luma-wipe', 'zoom-blur', 'whip-pan', 'flip', 'light-sweep', 'blur-dissolve', 'random'];
+const combinableTransitions: TransitionStyle[] = ['crossfade', 'wipe', 'luma-wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'zoom-out', 'zoom-blur', 'soft-fade', 'fade-into', 'bloom', 'slide', 'whip-pan', 'spin', 'flip', 'glitch', 'radial-wipe', 'light-sweep', 'blur-dissolve', 'dip-black'];
 const effectIds: EffectId[] = ['colorGrade', 'cameraMove', 'vignette', 'filmGrain', 'glow', 'lightLeak', 'dust', 'letterbox'];
 const initial: Template[] = [{ id: 'tpl-cinematic', name: 'After the Rain', settings: defaultSettings, isDefault: true }];
 
@@ -62,10 +68,13 @@ export function normalizeSettings(value: unknown): Settings {
   const rawEffects = isRecord(raw.enabledEffects) ? raw.enabledEffects : {};
   const enabledEffects = Object.fromEntries(effectIds.map((id) => [id, typeof rawEffects[id] === 'boolean' ? rawEffects[id] : defaultEffects[id]])) as Record<EffectId, boolean>;
   const transitionStyle = transitionStyles.includes(raw.transitionStyle as TransitionPreference) ? raw.transitionStyle as TransitionPreference : defaultSettings.transitionStyle;
+  const rawCompanions = Array.isArray(raw.transitionCompanions) ? raw.transitionCompanions : [];
+  const transitionCompanions = [...new Set(rawCompanions.filter((entry): entry is TransitionStyle => combinableTransitions.includes(entry as TransitionStyle)))];
   return {
     duration: [0, 30, 60, 120, 180, 300].includes(raw.duration as number) ? raw.duration as number : defaultSettings.duration,
     customDuration: clamp(raw.customDuration, defaultSettings.customDuration, 10, 600),
     quality: raw.quality === '720p' || raw.quality === '1080p' ? raw.quality : defaultSettings.quality,
+    orientation: raw.orientation === 'landscape' || raw.orientation === 'portrait' ? raw.orientation : defaultSettings.orientation,
     mood: moods.includes(raw.mood as Mood) ? raw.mood as Mood : defaultSettings.mood,
     fit: raw.fit === 'fit' || raw.fit === 'fill' ? raw.fit : defaultSettings.fit,
     enabledEffects: raw.mood === 'Professional Cut' && !raw.enabledEffects ? professionalEffects : enabledEffects,
@@ -75,6 +84,7 @@ export function normalizeSettings(value: unknown): Settings {
     overlayDuration: clamp(raw.overlayDuration, 8, .5, 600),
     overlayOpacity: clamp(raw.overlayOpacity, 82, 0, 100),
     transitionStyle,
+    transitionCompanions,
     transitionDuration: clamp(raw.transitionDuration, defaultSettings.transitionDuration, .15, 2),
     useMoodTransitionDuration: typeof raw.useMoodTransitionDuration === 'boolean' ? raw.useMoodTransitionDuration : defaultSettings.useMoodTransitionDuration,
   };
