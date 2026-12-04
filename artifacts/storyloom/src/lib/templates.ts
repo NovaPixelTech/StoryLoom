@@ -22,6 +22,7 @@ export type Settings = {
   transitionCompanions: TransitionStyle[];
   transitionDuration: number;
   useMoodTransitionDuration: boolean;
+  muteVideoAudio: boolean;
 };
 export type Template = { id: string; name: string; settings: Settings; isDefault?: boolean };
 const key = 'storyloom.templates.v1';
@@ -53,6 +54,7 @@ export const defaultSettings: Settings = {
   transitionCompanions: [],
   transitionDuration: .6,
   useMoodTransitionDuration: true,
+  muteVideoAudio: false,
 };
 const moods: Mood[] = ['Cinematic', 'Romantic', 'Happy & Energetic', 'Travel Adventure', 'Nostalgic', 'Family & Memories', 'Epic', 'Minimal & Elegant', 'Dreamy', 'Professional Cut'];
 const transitionStyles: TransitionPreference[] = ['mood', 'none', 'crossfade', 'wipe', 'light-leak', 'film-burn', 'flash-cut', 'zoom-impact', 'zoom-out', 'soft-fade', 'bloom', 'slide', 'spin', 'glitch', 'radial-wipe', 'dip-black', 'fade-into', 'luma-wipe', 'zoom-blur', 'whip-pan', 'flip', 'light-sweep', 'blur-dissolve', 'random'];
@@ -87,6 +89,7 @@ export function normalizeSettings(value: unknown): Settings {
     transitionCompanions,
     transitionDuration: clamp(raw.transitionDuration, defaultSettings.transitionDuration, .15, 10),
     useMoodTransitionDuration: typeof raw.useMoodTransitionDuration === 'boolean' ? raw.useMoodTransitionDuration : defaultSettings.useMoodTransitionDuration,
+    muteVideoAudio: typeof raw.muteVideoAudio === 'boolean' ? raw.muteVideoAudio : defaultSettings.muteVideoAudio,
   };
 }
 

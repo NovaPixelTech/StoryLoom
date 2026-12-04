@@ -188,12 +188,12 @@ type AudioRig = {
   cleanup(): void;
 };
 
-function createAudioRig(stream: MediaStream, media: MediaItem[]): AudioRig | null {
+function createAudioRig(stream: MediaStream, media: MediaItem[], muteVideoAudio: boolean): AudioRig | null {
   const soundtracks = media
     .filter((item) => item.kind === 'audio' && item.readable)
     .sort((a, b) => a.file.lastModified - b.file.lastModified || a.file.name.localeCompare(b.file.name));
   const hasVideo = media.some((item) => item.kind === 'video' && item.readable);
-  if (typeof window.AudioContext === 'undefined' || (!soundtracks.length && !hasVideo)) return null;
+  if (typeof window.AudioContext === 'undefined' || (!soundtracks.length && (!hasVideo || muteVideoAudio))) return null;
 
   let context: AudioContext;
   try {
@@ -229,6 +229,10 @@ function createAudioRig(stream: MediaStream, media: MediaItem[]): AudioRig | nul
       tracks,
       timers,
       attachVideo(video) {
+        if (muteVideoAudio) {
+          video.muted = true;
+          return false;
+        }
         try {
           const source = context.createMediaElementSource(video);
           const gain = context.createGain();
@@ -295,7 +299,7 @@ function createAudioRig(stream: MediaStream, media: MediaItem[]): AudioRig | nul
       updateMix(hasVideoScene, elapsed, total, fadeInSeconds, fadeOutSeconds) {
         const fadeIn = fadeInSeconds > 0 ? Math.min(1, Math.max(0, elapsed / fadeInSeconds)) : 1;
         const endFade = fadeOutSeconds > 0 ? Math.min(1, Math.max(0, (total - elapsed) / fadeOutSeconds)) : 1;
-        musicGain.gain.value = (hasVideoScene ? .31 : .62) * fadeIn * endFade;
+        musicGain.gain.value = (hasVideoScene && !muteVideoAudio ? .31 : .62) * fadeIn * endFade;
       },
       cleanup() {
         timers.forEach((timer) => window.clearTimeout(timer));
@@ -849,7 +853,7 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
   snapshotCanvas.width = width;
   snapshotCanvas.height = height;
   let snapshotContext = snapshotCanvas.getContext('2d');
-  const audioRig = createAudioRig(stream, media);
+  const audioRig = createAudioRig(stream, media, settings.muteVideoAudio);
   const hasAudio = stream.getAudioTracks().length > 0;
   const mime = recording.mime;
   const resolvedLook = resolveMoodLook(settings);

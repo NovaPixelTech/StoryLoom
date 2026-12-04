@@ -442,6 +442,15 @@ button { cursor: pointer; }
 .media-summary { display:flex;align-items:center;gap:16px;margin:17px 0 12px;color:hsl(var(--muted-foreground));font-size:10px; }
 .media-summary>span { display:flex;align-items:center;gap:6px; }
 .media-summary>span svg { color:hsl(var(--accent) / .8); }
+.audio-source-panel { display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 14px;padding:10px 12px;border:1px solid hsl(var(--border));border-radius:7px;background:hsl(228 15% 9% / .6); }
+.audio-source-panel.muted { border-color:hsl(var(--accent) / .34);background:hsl(42 20% 13% / .4); }
+.audio-source-copy { display:flex;align-items:center;gap:10px;min-width:0; }
+.audio-source-icon { display:flex;align-items:center;justify-content:center;width:30px;height:30px;flex:0 0 auto;border:1px solid hsl(var(--accent) / .28);border-radius:50%;color:hsl(var(--accent));background:hsl(var(--accent) / .08); }
+.audio-source-copy>div { display:flex;flex-direction:column;gap:3px;min-width:0; }
+.audio-source-copy strong { font:600 9px var(--app-font-mono);letter-spacing:.04em;color:hsl(var(--foreground));text-transform:uppercase; }
+.audio-source-copy span { font-size:9px;line-height:1.45;color:hsl(var(--muted-foreground)); }
+.audio-source-toggle { flex:0 0 auto; }
+.audio-source-toggle button { font-size:8px; }
 .text-button { display:inline-flex;align-items:center;gap:5px;background:transparent;border:0;color:hsl(var(--muted-foreground));font-size:10px;padding:5px 0; }
 .text-button:hover:not(:disabled) { color:hsl(var(--foreground)); }
 .text-button:disabled { opacity:.35;cursor:not-allowed; }
@@ -785,6 +794,9 @@ button { cursor: pointer; }
   .media-summary { gap:9px;font-size:9px;flex-wrap:wrap; }
   .media-summary>span { gap:4px; }
   .media-summary .text-button { font-size:9px; }
+  .audio-source-panel { flex-direction:column;align-items:stretch;gap:9px; }
+  .audio-source-toggle { width:100%; }
+  .audio-source-toggle button { flex:1; }
   .media-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
   .remove-media { opacity:1; }
   .empty-collection { padding:13px;gap:11px; }

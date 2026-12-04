@@ -69,6 +69,7 @@ function App() {
   const photos = media.filter((item) => item.kind === 'image');
   const videos = media.filter((item) => item.kind === 'video');
   const audio = media.filter((item) => item.kind === 'audio');
+  const readableAudio = audio.filter((item) => item.readable);
   const readableVisuals = media.filter((item) => item.readable && item.kind !== 'audio');
   const recorderCapability = supportedRecording(settings);
   const { profile: activeLook, filter: activeFilter } = resolveMoodLook(settings);
@@ -298,6 +299,19 @@ function App() {
             <span><FileImage size={14} />{photos.length} photos</span><span><FileVideo2 size={14} />{videos.length} clips</span><span><Music2 size={14} />{audio.length} soundtrack{audio.length === 1 ? '' : 's'}</span>
             {media.length > 0 && <button onClick={clearCollection} className="text-button danger-text" data-testid="button-clear-media"><Trash2 size={13} />Clear collection</button>}
           </div>
+          {videos.some((item) => item.readable) && <div className={`audio-source-panel ${settings.muteVideoAudio ? 'muted' : ''}`}>
+            <div className="audio-source-copy">
+              <span className="audio-source-icon">{settings.muteVideoAudio ? <FileAudio2 size={16} /> : <Music2 size={16} />}</span>
+              <div>
+                <strong>Final film audio</strong>
+                <span>{readableAudio.length ? (settings.muteVideoAudio ? 'Original clip audio is muted. Only your uploaded soundtrack is used.' : 'Original clip audio and your uploaded soundtrack are mixed together.') : (settings.muteVideoAudio ? 'Original clip audio is muted. Add a soundtrack to give the film sound.' : 'Original clip audio is used when present. Add a soundtrack to mix music under it.')}</span>
+              </div>
+            </div>
+            <div className="segmented audio-source-toggle">
+              <button type="button" className={!settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', false)} aria-pressed={!settings.muteVideoAudio}>Mix clip audio</button>
+              <button type="button" className={settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', true)} aria-pressed={settings.muteVideoAudio}>{readableAudio.length ? 'Soundtrack only' : 'Mute clips'}</button>
+            </div>
+          </div>}
           {media.length > 0 ? <div className="media-grid">
             {sortByCapture(media).map((item) => {
               const Icon = iconFor(item.kind);
@@ -458,10 +472,10 @@ function App() {
             <button className="text-button reset-all-timings" onClick={() => setSceneTimings({})} disabled={!Object.keys(sceneTimings).length}><RotateCcw size={13} />Reset all</button>
           </div>}
           <div className="limitations">
-            <div className="limit-icon"><AlertCircle size={16} /></div><div><strong>Keep an eye on the available moments</strong><p>{!readableVisuals.length ? 'No readable photos or video yet. The renderer needs at least one visual scene.' : plan.length < 4 ? `Only ${plan.length} scene${plan.length === 1 ? '' : 's'} available. The film can run longer than your footage; each moment will be held for the scene duration.` : `Your ${settings.mood.toLowerCase()} look is customized with the selected effects and transitions. This browser records in real time, so a ${fmtTime(plannedDuration)} film takes at least that long to make.`} Readable soundtracks are sequenced, crossfaded and faded out; original clip audio is mixed more quietly under music when browser audio mixing is available.</p></div>
+            <div className="limit-icon"><AlertCircle size={16} /></div><div><strong>Keep an eye on the available moments</strong><p>{!readableVisuals.length ? 'No readable photos or video yet. The renderer needs at least one visual scene.' : plan.length < 4 ? `Only ${plan.length} scene${plan.length === 1 ? '' : 's'} available. The film can run longer than your footage; each moment will be held for the scene duration.` : `Your ${settings.mood.toLowerCase()} look is customized with the selected effects and transitions. This browser records in real time, so a ${fmtTime(plannedDuration)} film takes at least that long to make.`} Readable soundtracks are sequenced, crossfaded and faded out. {settings.muteVideoAudio ? 'Original clip audio is muted, so only the soundtrack is heard.' : 'Original clip audio is mixed more quietly under the music when browser audio mixing is available.'}</p></div>
           </div>
-          {audio.length > 0 && <div className="audio-note"><Music2 size={15} /><span><strong>{audio.filter((item) => item.readable).length} readable soundtrack{audio.filter((item) => item.readable).length === 1 ? '' : 's'} found.</strong> {audioMixSupported ? 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is included at a lower level where available.' : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
-          {audio.length === 0 && videos.some((item) => item.readable) && <div className="audio-note"><FileVideo2 size={15} /><span>{audioMixSupported ? 'Original audio from readable video clips is included when present; you can add music if you want a soundtrack.' : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
+          {audio.length > 0 && <div className="audio-note"><Music2 size={15} /><span><strong>{readableAudio.length} readable soundtrack{readableAudio.length === 1 ? '' : 's'} found.</strong> {audioMixSupported ? (settings.muteVideoAudio ? 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is muted, so only these tracks are used.' : 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is included at a lower level where available.') : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
+          {audio.length === 0 && videos.some((item) => item.readable) && <div className="audio-note"><FileVideo2 size={15} /><span>{audioMixSupported ? (settings.muteVideoAudio ? 'Original clip audio is muted, so this film will have no audio unless you add a soundtrack.' : 'Original audio from readable video clips is included when present; you can add music if you want a soundtrack.') : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
           {!recorderCapability && <div className="warning-note"><AlertCircle size={15} />This browser does not expose canvas recording / MediaRecorder. Local video export is unavailable here.</div>}
           {recorderCapability && <div className="format-note"><Check size={14} />{recorderCapability.note} No server, no upload, no 4K. {settings.quality} output uses {output.width} × {output.height} ({aspect}) canvas frames.</div>}
           {renderStatus && <div className={`render-status ${renderStatus.result ? 'ready' : ''}`} role="status"><div className="render-symbol">{renderStatus.result ? <Check size={17} /> : rendering ? <LoaderCircle className="spin" size={17} /> : <Clapperboard size={17} />}</div><div className="render-status-copy"><strong>{renderStatus.stage}</strong><span>{renderStatus.result ? `${renderStatus.result.extension.toUpperCase()} · ${renderStatus.result.width} × ${renderStatus.result.height} · ${renderStatus.result.duration === null ? `${fmtTime(filmDuration)} target; exact duration metadata unavailable` : `${fmtTime(renderStatus.result.duration)} validated duration`} · ${renderStatus.result.hasAudio ? 'audio track included' : 'no audio track'} · rendered in ${fmtTime(renderStatus.elapsed)}` : rendering ? `Local render in progress · ${fmtTime(renderStatus.elapsed)} elapsed. Encoding progress is not exposed precisely by this browser.` : renderStatus.stage === 'Render cancelled' ? 'No upload was made. You can safely try again.' : ''}</span></div>{renderStatus.result && <button className="btn btn-primary download-btn" onClick={downloadFilm}><Download size={15} />Download {renderStatus.result.extension.toUpperCase()}</button>}</div>}
