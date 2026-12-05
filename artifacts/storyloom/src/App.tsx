@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { AlertCircle, Aperture, AudioLines, Check, CircleHelp, Clapperboard, Clock3, Download, FileAudio2, FileImage, FileVideo2, FolderOpen, HardDrive, ImagePlus, LoaderCircle, Music2, Pause, Play, Plus, RotateCcw, Save, Settings2, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { formatBytes, formatDuration, inspectFiles, sortByCapture, type MediaItem } from './lib/media';
-import { aspectLabel, effectOptions, makePlan, moodNotes, moods, outputSize, recordFilm, resolveMoodLook, supportedRecording, transitionOptions, type RenderStatus } from './lib/render';
+import { aspectLabel, audioSequenceDuration, effectOptions, makePlan, moodNotes, moods, outputSize, recordFilm, resolveMoodLook, supportedRecording, transitionOptions, type RenderStatus } from './lib/render';
 import { defaultSettings, useTemplates, type EffectId, type OutputOrientation, type Settings, type Template, type TransitionPreference, type TransitionStyle } from './lib/templates';
 
 const timeChoices = [{ value: 30, label: '30 sec' }, { value: 60, label: '1 min' }, { value: 120, label: '2 min' }, { value: 180, label: '3 min' }, { value: 300, label: '5 min' }, { value: 0, label: 'Custom' }];
@@ -71,12 +71,14 @@ function App() {
   const audio = media.filter((item) => item.kind === 'audio');
   const readableAudio = audio.filter((item) => item.readable);
   const readableVisuals = media.filter((item) => item.readable && item.kind !== 'audio');
+  const audioDuration = useMemo(() => audioSequenceDuration(media), [media]);
+  const matchAudioDurationAvailable = !!audioDuration;
   const recorderCapability = supportedRecording(settings);
   const { profile: activeLook, filter: activeFilter } = resolveMoodLook(settings);
   const folderSupported = typeof HTMLInputElement !== 'undefined' && 'webkitdirectory' in HTMLInputElement.prototype;
   const audioMixSupported = typeof window.AudioContext !== 'undefined';
   const filmDuration = settings.duration === 0 ? settings.customDuration : settings.duration;
-  const plannedDuration = plan.length ? plan.reduce((sum, scene) => sum + scene.duration, 0) : filmDuration;
+  const plannedDuration = plan.length ? plan.reduce((sum, scene) => sum + scene.duration, 0) : (settings.matchAudioDuration && audioDuration ? audioDuration : filmDuration);
   const selectedScene = plan[Math.min(previewIndex, Math.max(plan.length - 1, 0))];
   const overlayVisible = !!selectedScene && !!settings.overlayText && selectedScene.start < settings.overlayStart + settings.overlayDuration && selectedScene.start + selectedScene.duration > settings.overlayStart;
   const output = outputSize(settings);
@@ -299,7 +301,7 @@ function App() {
             <span><FileImage size={14} />{photos.length} photos</span><span><FileVideo2 size={14} />{videos.length} clips</span><span><Music2 size={14} />{audio.length} soundtrack{audio.length === 1 ? '' : 's'}</span>
             {media.length > 0 && <button onClick={clearCollection} className="text-button danger-text" data-testid="button-clear-media"><Trash2 size={13} />Clear collection</button>}
           </div>
-          {videos.some((item) => item.readable) && <div className={`audio-source-panel ${settings.muteVideoAudio ? 'muted' : ''}`}>
+          {(videos.some((item) => item.readable) || readableAudio.length > 0) && <div className={`audio-source-panel ${settings.muteVideoAudio ? 'muted' : ''}`}>
             <div className="audio-source-copy">
               <span className="audio-source-icon">{settings.muteVideoAudio ? <FileAudio2 size={16} /> : <Music2 size={16} />}</span>
               <div>
@@ -307,9 +309,19 @@ function App() {
                 <span>{readableAudio.length ? (settings.muteVideoAudio ? 'Original clip audio is muted. Only your uploaded soundtrack is used.' : 'Original clip audio and your uploaded soundtrack are mixed together.') : (settings.muteVideoAudio ? 'Original clip audio is muted. Add a soundtrack to give the film sound.' : 'Original clip audio is used when present. Add a soundtrack to mix music under it.')}</span>
               </div>
             </div>
-            <div className="segmented audio-source-toggle">
-              <button type="button" className={!settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', false)} aria-pressed={!settings.muteVideoAudio}>Mix clip audio</button>
-              <button type="button" className={settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', true)} aria-pressed={settings.muteVideoAudio}>{readableAudio.length ? 'Soundtrack only' : 'Mute clips'}</button>
+            <div className="audio-source-controls">
+              {videos.some((item) => item.readable) && <div className="segmented audio-source-toggle">
+                <button type="button" className={!settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', false)} aria-pressed={!settings.muteVideoAudio}>Mix clip audio</button>
+                <button type="button" className={settings.muteVideoAudio ? 'active' : ''} onClick={() => setSetting('muteVideoAudio', true)} aria-pressed={settings.muteVideoAudio}>{readableAudio.length ? 'Soundtrack only' : 'Mute clips'}</button>
+              </div>}
+              <label className={`match-audio-toggle ${settings.matchAudioDuration ? 'active' : ''} ${!matchAudioDurationAvailable ? 'disabled' : ''}`}>
+                <input type="checkbox" checked={settings.matchAudioDuration} disabled={!matchAudioDurationAvailable} onChange={(event) => { setSetting('matchAudioDuration', event.target.checked); if (event.target.checked) setSceneTimings({}); setActiveTemplate(null); }} />
+                <span className="match-audio-box" aria-hidden="true">{settings.matchAudioDuration && matchAudioDurationAvailable && <Check size={11} />}</span>
+                <span className="match-audio-copy">
+                  <strong>Match video to audio duration</strong>
+                  <small>{matchAudioDurationAvailable ? `Final film length becomes ${fmtTime(audioDuration ?? 0)} (all imported audio, played in sequence). Photo/video scene timing is auto-calculated to fit.` : 'Import at least one readable audio file to enable this.'}</small>
+                </span>
+              </label>
             </div>
           </div>}
           {media.length > 0 ? <div className="media-grid">
@@ -340,9 +352,9 @@ function App() {
           <div className="settings-grid">
             <div className="setting-panel duration-panel">
               <div className="setting-label"><Clock3 size={15} /><span>FILM LENGTH</span></div>
-              <div className="duration-options">{timeChoices.map((choice) => <button key={choice.value} className={`duration-option ${settings.duration === choice.value ? 'selected' : ''}`} onClick={() => setSetting('duration', choice.value)} aria-pressed={settings.duration === choice.value}>{choice.label}</button>)}</div>
-              {settings.duration === 0 && <label className="custom-duration">Custom length <span className="custom-control"><input aria-label="Custom film duration in seconds" type="number" min={10} max={600} value={settings.customDuration} onChange={(event) => setSetting('customDuration', Math.min(600, Math.max(10, Number(event.target.value))))} /><span>seconds · 10 sec–10 min</span></span></label>}
-              <p className="setting-help">A short film leaves room for each moment to breathe.</p>
+              <div className="duration-options">{timeChoices.map((choice) => <button key={choice.value} className={`duration-option ${settings.duration === choice.value ? 'selected' : ''}`} onClick={() => setSetting('duration', choice.value)} aria-pressed={settings.duration === choice.value} disabled={settings.matchAudioDuration && matchAudioDurationAvailable}>{choice.label}</button>)}</div>
+              {settings.duration === 0 && <label className="custom-duration">Custom length <span className="custom-control"><input aria-label="Custom film duration in seconds" type="number" min={10} max={600} value={settings.customDuration} onChange={(event) => setSetting('customDuration', Math.min(600, Math.max(10, Number(event.target.value))))} disabled={settings.matchAudioDuration && matchAudioDurationAvailable} /><span>seconds · 10 sec–10 min</span></span></label>}
+              <p className="setting-help">{settings.matchAudioDuration && matchAudioDurationAvailable ? `Film length is locked to your soundtrack sequence: ${fmtTime(audioDuration ?? 0)}.` : 'A short film leaves room for each moment to breathe.'}</p>
             </div>
             <div className="setting-panel quality-panel">
               <div className="setting-label"><Settings2 size={15} /><span>PICTURE SIZE</span></div>
@@ -466,13 +478,13 @@ function App() {
             </div>
           </div>
           {selectedScene && <div className="scene-timing-panel">
-            <div className="scene-timing-copy"><span className="eyebrow">SHOT TIMING</span><strong>Scene {previewIndex + 1} · {selectedScene.item.file.name}</strong><small>Set how long this moment holds. Changing timings changes the total film length.</small></div>
-            <label className="scene-duration-input"><span>Duration</span><span className="scene-duration-field"><input aria-label={`Scene ${previewIndex + 1} duration in seconds`} type="number" min={1} max={600} step={0.1} value={selectedScene.duration.toFixed(1)} onChange={(event) => setSceneDuration(selectedScene.item.id, event.target.valueAsNumber)} /><span>sec</span></span></label>
-            <button className="btn btn-quiet small-btn" onClick={() => resetSceneDuration(selectedScene.item.id)} title="Use the automatic duration for this scene">Auto</button>
-            <button className="text-button reset-all-timings" onClick={() => setSceneTimings({})} disabled={!Object.keys(sceneTimings).length}><RotateCcw size={13} />Reset all</button>
+            <div className="scene-timing-copy"><span className="eyebrow">SHOT TIMING</span><strong>Scene {previewIndex + 1} · {selectedScene.item.file.name}</strong><small>{settings.matchAudioDuration && matchAudioDurationAvailable ? `Scene timing is auto-calculated so all visual moments fit the ${fmtTime(audioDuration ?? 0)} soundtrack duration.` : 'Set how long this moment holds. Changing timings changes the total film length.'}</small></div>
+            <label className="scene-duration-input"><span>Duration</span><span className="scene-duration-field"><input aria-label={`Scene ${previewIndex + 1} duration in seconds`} type="number" min={1} max={3600} step={0.1} value={selectedScene.duration.toFixed(1)} onChange={(event) => setSceneDuration(selectedScene.item.id, event.target.valueAsNumber)} disabled={settings.matchAudioDuration && matchAudioDurationAvailable} /><span>sec</span></span></label>
+            <button className="btn btn-quiet small-btn" onClick={() => resetSceneDuration(selectedScene.item.id)} title="Use the automatic duration for this scene" disabled={settings.matchAudioDuration && matchAudioDurationAvailable}>Auto</button>
+            <button className="text-button reset-all-timings" onClick={() => setSceneTimings({})} disabled={!Object.keys(sceneTimings).length || (settings.matchAudioDuration && matchAudioDurationAvailable)}><RotateCcw size={13} />Reset all</button>
           </div>}
           <div className="limitations">
-            <div className="limit-icon"><AlertCircle size={16} /></div><div><strong>Keep an eye on the available moments</strong><p>{!readableVisuals.length ? 'No readable photos or video yet. The renderer needs at least one visual scene.' : plan.length < 4 ? `Only ${plan.length} scene${plan.length === 1 ? '' : 's'} available. The film can run longer than your footage; each moment will be held for the scene duration.` : `Your ${settings.mood.toLowerCase()} look is customized with the selected effects and transitions. This browser records in real time, so a ${fmtTime(plannedDuration)} film takes at least that long to make.`} Readable soundtracks are sequenced, crossfaded and faded out. {settings.muteVideoAudio ? 'Original clip audio is muted, so only the soundtrack is heard.' : 'Original clip audio is mixed more quietly under the music when browser audio mixing is available.'}</p></div>
+            <div className="limit-icon"><AlertCircle size={16} /></div><div><strong>Keep an eye on the available moments</strong><p>{!readableVisuals.length ? 'No readable photos or video yet. The renderer needs at least one visual scene.' : plan.length < 4 ? `Only ${plan.length} scene${plan.length === 1 ? '' : 's'} available. The film can run longer than your footage; each moment will be held for the scene duration.` : `Your ${settings.mood.toLowerCase()} look is customized with the selected effects and transitions. This browser records in real time, so a ${fmtTime(plannedDuration)} film takes at least that long to make.`} {settings.matchAudioDuration && matchAudioDurationAvailable ? `Film length is matched to ${fmtTime(audioDuration ?? 0)} of imported audio, so scene playback timing is calculated automatically.` : 'Readable soundtracks are sequenced, crossfaded and faded out.'} {settings.muteVideoAudio ? 'Original clip audio is muted, so only the soundtrack is heard.' : 'Original clip audio is mixed more quietly under the music when browser audio mixing is available.'}</p></div>
           </div>
           {audio.length > 0 && <div className="audio-note"><Music2 size={15} /><span><strong>{readableAudio.length} readable soundtrack{readableAudio.length === 1 ? '' : 's'} found.</strong> {audioMixSupported ? (settings.muteVideoAudio ? 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is muted, so only these tracks are used.' : 'Readable tracks are ordered by file date and name, then crossfaded locally. Original clip audio is included at a lower level where available.') : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}
           {audio.length === 0 && videos.some((item) => item.readable) && <div className="audio-note"><FileVideo2 size={15} /><span>{audioMixSupported ? (settings.muteVideoAudio ? 'Original clip audio is muted, so this film will have no audio unless you add a soundtrack.' : 'Original audio from readable video clips is included when present; you can add music if you want a soundtrack.') : 'This browser does not expose local audio mixing; video export will be silent.'}</span></div>}

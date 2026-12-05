@@ -133,20 +133,28 @@ export function resolveMoodLook(settings: Settings): { profile: MoodEffectProfil
   };
 }
 
+export function audioSequenceDuration(media: MediaItem[]): number | null {
+  const total = media
+    .filter((item) => item.kind === 'audio' && item.readable && typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0)
+    .reduce((sum, item) => sum + (item.duration ?? 0), 0);
+  return total > 0 ? total : null;
+}
+
 export function makePlan(media: MediaItem[], settings: Settings, sceneTimings: Record<string, number> = {}): Scene[] {
   const photosAndVideos = media.filter((item) => item.readable && item.kind !== 'audio');
   const sorted = [...photosAndVideos].sort((a, b) => a.file.lastModified - b.file.lastModified || a.file.name.localeCompare(b.file.name));
   if (!sorted.length) return [];
-  const duration = settings.duration === 0 ? settings.customDuration : settings.duration;
-  const count = Math.min(sorted.length, Math.max(1, Math.ceil(duration / (settings.duration <= 30 ? 4 : 6))));
+  const matchedAudioDuration = settings.matchAudioDuration ? audioSequenceDuration(media) : null;
+  const duration = matchedAudioDuration ?? (settings.duration === 0 ? settings.customDuration : settings.duration);
+  const count = Math.min(sorted.length, Math.max(1, Math.ceil(duration / (duration <= 30 ? 4 : 6))));
   const selected = Array.from({ length: count }, (_, index) => sorted[Math.floor(index * sorted.length / count)]);
   const per = duration / selected.length;
   let start = 0;
   return selected.map((item, index) => {
     const remainingScenes = selected.length - index - 1;
-    const available = Math.max(1, 600 - start - remainingScenes);
-    const requested = sceneTimings[item.id];
-    const sceneDuration = Number.isFinite(requested) ? Math.max(1, Math.min(available, requested)) : Math.min(available, per);
+    const available = Math.max(1, 3600 - start - remainingScenes);
+    const requested = !matchedAudioDuration && Number.isFinite(sceneTimings[item.id]) ? sceneTimings[item.id] : undefined;
+    const sceneDuration = Number.isFinite(requested) ? Math.max(1, Math.min(available, requested as number)) : Math.min(available, per);
     const scene = { item, start, duration: sceneDuration };
     start += sceneDuration;
     return scene;
@@ -913,6 +921,10 @@ export async function recordFilm(scenes: Scene[], media: MediaItem[], settings: 
         video = document.createElement('video'); video.src = item.url; video.muted = true; video.playsInline = true; video.preload = 'auto';
         await new Promise<void>((resolve, reject) => { video!.onloadeddata = () => resolve(); video!.onerror = () => reject(new Error(`${item.file.name} could not be decoded during render.`)); });
         if (audioRig?.attachVideo(video)) video.muted = false;
+        const sourceDuration = item.duration ?? (Number.isFinite(video.duration) ? video.duration : null);
+        if (settings.matchAudioDuration && sourceDuration && sourceDuration > 0) {
+          video.playbackRate = Math.min(4, Math.max(0.25, sourceDuration / scene.duration));
+        }
         image = video;
       }
       const { profile: baseLook, filter } = resolveMoodLook(settings);
